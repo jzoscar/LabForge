@@ -205,6 +205,28 @@ time, and queue time; plus **suggestions derived from those numbers**, for examp
 Build agents scale as code: a container with `replicas: N` runs `<name>-1 … <name>-N`; change N and
 apply, and LabForge starts the new agents or removes the extra ones (see the build-farm starter).
 
+### One build, end to end (`/builds/<id>`)
+
+Each ingested run has its own page: a stage waterfall (the failing stage in red), the run
+against the median of earlier green runs of the same pipeline, cache behaviour, environment,
+and, for a failed run, why it failed. `labforge builds ingest` sends the `explain.json` that
+`buildpulse explain` leaves next to `report.json` (root cause, suggested fix, the log excerpt),
+and the auto-fix agent's `autofix.json` (category, autonomy level, fix PR) when there is one.
+
+### Is the auto-fix any good? (`/autofix`)
+
+```bash
+buildpulse eval run --agent claude              # in the BuildPulse repo
+labforge autofix ingest eval/results --server http://labforge.lab:8000
+```
+
+The scorecard shows each scored benchmark run (fix rate, false fixes, infra escalations, triage
+accuracy, time to green, cost), the autonomy level each failure category has earned (L0 comment,
+L1 fix PR, L2 auto-merge on green), every case with its verdict and the guardrails it hit, and
+the ablations: the same agent and model with one setting changed (no experience file, raw log
+instead of the triage bundle). Calibration runs (oracle, noop, cheat) are marked and earn no
+level: they show that the benchmark itself works.
+
 ## Security and access
 
 - **API tokens**: `labforge token create ci-rigs --role operator --envs "test-*,sim-lab"` prints a token
