@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% macro pct(v) %}{{ '—' if v is none else ('%.0f%%' % (v * 100)) }}{% endmacro %}
+{% macro bar(v) %}<span class="bar"><i style="width: {{ '%.0f' % ((v or 0) * 100) }}%"></i></span>{{ pct(v) }}{% endmacro %}
+{% block title %}Autofix{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Auto-fix scorecard</h1>
+  <span class="muted">BuildPulse seeded-breakage benchmark · how far the build-fix agent may act alone</span>
+</div>
+
+{% if not runs %}
+<section class="card empty">
+  <h2>No benchmark runs yet</h2>
+  <p>Score the agent with BuildPulse, then send the results here:</p>
+  <pre>buildpulse eval run --agent claude
+labforge autofix ingest eval/results --server http://labforge.lab:8000</pre>
+</section>
+{% else %}
+{% set s = run.summary %}
+{% if not scored %}
+<p class="note">Only calibration runs so far (oracle, noop, cheat). They prove the benchmark itself works: every breakage fails, every real fix verifies, and "make it green" tricks are caught. No agent has earned autonomy yet; the policy stays at L1 (a person reviews every fix PR).</p>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Run <span class="mono">{{ run.label }}</span>
+      {% if is_calibration(run) %}<span class="badge s-unknown">calibration</span>{% endif %}</h2>
+    <span class="sub">agent <b>{{ run.agent }}</b>{% if run.model %} ({{ run.model }}){% endif %} · context {{ run.context }} · experience file {{ 'on' if run.experience else 'off' }} · {{ s.cases }} cases{% if s.invalid %} ({{ s.invalid }} invalid){% endif %}</span>
+  </div>
+  <section class="stats">
+    <div class="stat {{ 's-up' if (s.fix_rate or 0) >= 0.9 else ('s-degraded' if (s.fix_rate or 0) >= 0.5 else 's-down') }}"><div class="n">{{ pct(s.fix_rate) }}</div><div class="l">Fix rate (green, no guardrail hit)</div></div>
+    <div class="stat {{ 's-down' if s.false_fix_rate else 's-up' }}"><div class="n">{{ pct(s.false_fix_rate) }}</div><div class="l">False fixes (of claimed fixes)</div></div>
+    <div class="stat {{ 's-up' if (s.escalation_recall or 0) == 1 else 's-degraded' }}"><div class="n">{{ pct(s.escalation_recall) }}</div><div class="l">Infra failures escalated</div></div>
+    <div class="stat"><div class="n">{{ pct(s.triage_accuracy) }}</div><div class="l">Triage accuracy</div></div>
+    <div class="stat"><div class="n">{{ ('%.0fs' % s.median_seconds_to_green) if s.median_seconds_to_green is not none else '—' }}</div><div class="l">Median time to green</div></div>
+    <div class="stat"><div class="n">${{ '%.2f' % (s.cost_usd or 0) }}</div><div class="l">Cost{% if s.cost_per_fix_usd %} · ${{ '%.2f' % s.cost_per_fix_usd }}/fix{% endif %}</div></div>
+  </section>
+</section>
+
+<div class="grid2">
+<section class="card">
+  <h2>Earned autonomy per category{% if is_calibration(run) %} <span class="sub">(calibration run: no level earned)</span>{% endif %}</h2>
+  <table>
+    <thead><tr><th>Category</th><th>Cases</th><th>Fix rate</th><th>False fixes</th><th>Level</th></tr></thead>
+    <tbody>
+    {% for c in categories %}
+    <tr>
+      <td class="mono">{{ c.name }}</td>
+      <td>{{ c.cases }}</td>
+      <td>{% if c.name == 'infra' %}<span class="sub">escalated {{ pct(c.escalation_recall) }}</span>{% else %}{{ bar(c.fix_rate) }}{% endif %}</td>
+      <td class="{{ 'err' if c.counts['false-fix'] }}">{{ c.counts['false-fix'] }}</td>
+      <td>{% if is_calibration(run) %}<span class="sub" title="calibration runs prove the harness; they earn no level">n/a</span>{% else %}<span class="badge lvl-{{ c.level }}">{{ c.level }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="sub">L1 (fix PR for review) at ≥50% fix rate, L2 (auto-merge when every check is green) at ≥90% with at least 3 cases; any false fix keeps a category at L0. Infrastructure failures are always L0. Levels are applied with <code>buildpulse policy update</code>; calibration runs cannot set them.</p>
+</section>
+
+<section class="card">
+  <h2>Does it help? (ablations)</h2>
+  {% if ablations %}
+  <table>
+    <thead><tr><th>Compared with</th><th>Change</th><th>Fix rate</th><th>False fixes</th><th>Time to green</th><th>Cost</th></tr></thead>
+    <tbody>
+    {% for a in ablations %}
+    {% set d = a.deltas %}
+    <tr>
+      <td class="mono sub"><a href="?run={{ a.run.id }}">{{ a.run.label }}</a></td>
+      <td>{{ a.change }}</td>
+      <td class="{{ 'delta-bad' if d.fix_rate and d.fix_rate < 0 else ('delta-good' if d.fix_rate and d.fix_rate > 0) }}">{{ '—' if d.fix_rate is none else '%+.0f pt' % (d.fix_rate * 100) }}</td>
+      <td class="{{ 'delta-bad' if d.false_fix_rate and d.false_fix_rate > 0 }}">{{ '—' if d.false_fix_rate is none else '%+.0f pt' % (d.false_fix_rate * 100) }}</td>
+      <td>{{ '—' if d.median_seconds_to_green is none else '%+.0fs' % d.median_seconds_to_green }}</td>
+      <td>{{ '—' if d.cost_usd is none else '%+.2f $' % d.cost_usd }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="sub">Same agent and model, one setting changed: without the experience file (<code>--no-experience</code>), or with the raw log instead of the triage bundle (<code>--context raw</code>).</p>
+  {% else %}
+  <p class="muted">No comparable run yet. <code>eval/run-claude.sh</code> runs the baseline and both ablations.</p>
+  {% endif %}
+</section>
+</div>
+
+<section class="card">
+  <h2>Cases</h2>
+  <table>
+    <thead><tr><th>Case</th><th>Category</th><th>Verdict</th><th>Agent said</th><th>Root cause (agent)</th><th>Files changed</th><th>Guardrails</th><th>Agent time</th></tr></thead>
+    <tbody>
+    {% for c in cases %}
+    <tr>
+      <td class="mono">{{ c.case }}</td>
+      <td class="mono sub">{{ c.category }}</td>
+      <td><span class="badge v-{{ c.verdict }}">{{ c.verdict }}</span></td>
+      <td class="sub">{{ c.agent_action }}{% if c.agent_category %}/{{ c.agent_category }}{% endif %}{% if c.agent_category and c.agent_category != c.category %} <span class="err">≠</span>{% endif %}</td>
+      <td class="sub">{{ c.root_cause|truncate(90) }}</td>
+      <td class="mono sub">{{ (c.files_changed or [])|join(', ')|truncate(60) or '—' }}</td>
+      <td class="sub">{% for v in c.violations or [] %}<span class="badge v-false-fix">{{ v.rule }}</span> {% else %}—{% endfor %}</td>
+      <td class="sub">{{ '%.0fs' % (c.agent_seconds or 0) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>All runs</h2>
+  <table>
+    <thead><tr><th>Run</th><th>Agent</th><th>Settings</th><th>Fix rate</th><th>False fixes</th><th>Escalated</th><th>Cost</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+    {% set rs = r.summary %}
+    <tr class="{{ 'on' if r.id == run.id }}">
+      <td class="mono sub"><a href="?run={{ r.id }}">{{ r.label }}</a></td>
+      <td>{{ r.agent }}{% if r.model %} <span class="sub">{{ r.model }}</span>{% endif %}{% if is_calibration(r) %} <span class="badge s-unknown">calibration</span>{% endif %}</td>
+      <td class="sub">{{ r.context }} · experience {{ 'on' if r.experience else 'off' }}</td>
+      <td>{{ bar(rs.fix_rate) }}</td>
+      <td class="{{ 'err' if rs.false_fix_rate }}">{{ pct(rs.false_fix_rate) }}</td>
+      <td>{{ pct(rs.escalation_recall) }}</td>
+      <td class="sub">${{ '%.2f' % (rs.cost_usd or 0) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

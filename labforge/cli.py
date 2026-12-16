@@ -433,10 +433,44 @@ def builds_ingest(paths: list[Path] = typer.Argument(..., exists=True, help="rep
         for f in report_files(path):
             params = {k: v for k, v in {"runner": runner, "pipeline": pipeline, "queued_seconds": queued}.items()
                       if v not in (None, "")}
-            r = _rig_request("POST", server, "/builds", token, json=json.loads(f.read_text()), params=params)
+            body = json.loads(f.read_text())
+            # `buildpulse explain` leaves explain.json next to report.json, and the auto-fix
+            # agent autofix.json: both make the run page say why it failed and what happened.
+            for name, key in (("explain.json", "explain"), ("autofix.json", "autofix")):
+                side = f.parent / name
+                if side.is_file():
+                    try:
+                        body[key] = json.loads(side.read_text())
+                    except json.JSONDecodeError:
+                        pass
+            r = _rig_request("POST", server, "/builds", token, json=body, params=params)
             sent += 1
             typer.echo(f"{'+' if r['created'] else '~'} {r['runId']} -> {r['pipeline']}")
     typer.echo(f"{sent} run(s) ingested")
+
+
+autofix_app = typer.Typer(help="Auto-fix scorecard: BuildPulse benchmark runs (buildpulse eval).",
+                          no_args_is_help=True)
+app.add_typer(autofix_app, name="autofix")
+
+
+@autofix_app.command("ingest")
+def autofix_ingest(paths: list[Path] = typer.Argument(..., exists=True,
+                                                      help="results.json files or eval/results directories"),
+                   label: str | None = typer.Option(None, "--label", help="name for a single run"),
+                   server: str = ServerOpt, token: str | None = TokenOpt) -> None:
+    """Send scored `buildpulse eval run` results to LabForge."""
+    import json
+
+    files: list[Path] = []
+    for path in paths:
+        files += [path] if path.is_file() else sorted(path.glob("**/results.json"))
+    for f in files:
+        params = {"label": label} if label and len(files) == 1 else {"label": f.parent.name}
+        r = _rig_request("POST", server, "/autofix/evals", token, json=json.loads(f.read_text()), params=params)
+        typer.echo(f"{'+' if r['created'] else '~'} {r['label']} ({r['agent']}"
+                   f"{', calibration' if r['calibration'] else ''})")
+    typer.echo(f"{len(files)} run(s) ingested")
 
 
 @builds_app.command("stats")

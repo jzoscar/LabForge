@@ -65,7 +65,7 @@
     {% for r in recent %}
     {% set c = r.cache %}
     <tr>
-      <td class="mono sub">{{ r.run_id }}</td>
+      <td class="mono sub"><a href="/builds/{{ r.id }}">{{ r.run_id }}</a></td>
       <td class="mono">{{ r.pipeline }}</td>
       <td class="sub">{{ r.runner or '—' }}</td>
       <td>{% if r.ok %}<span class="badge s-up">ok</span>{% else %}<span class="badge s-down">exit {{ r.exit_code }}</span>{% endif %}</td>

@@ -217,3 +217,24 @@ tr.folder td { background: var(--bg); color: var(--muted); font-size: 12px; padd
   main { padding: 16px; }
   .grid2 { grid-template-columns: 1fr; }
 }
+/* build run page */
+.waterfall { display: grid; gap: 6px; }
+.wf-row { display: grid; grid-template-columns: 140px 1fr 90px; align-items: center; gap: 10px; }
+.wf-track { position: relative; height: 12px; background: var(--bg); border-radius: 3px; display: flex; }
+.wf-track > i { display: block; height: 100%; border-radius: 3px; }
+.wf-fail { background: var(--err); }
+.wf-sec { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+pre.excerpt { background: var(--bg); padding: 10px; border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.card.failure { border-color: var(--err); }
+tr.on td { background: var(--bg); }
+/* autofix scorecard */
+.lvl-L0 { background: var(--unk-bg); color: var(--unk); }
+.lvl-L1 { background: var(--warn-bg); color: var(--warn); }
+.lvl-L2 { background: var(--ok-bg); color: var(--ok); }
+.v-fixed, .v-escalated { background: var(--ok-bg); color: var(--ok); }
+.v-false-fix, .v-unneeded-change, .v-missed-escalation { background: var(--err-bg); color: var(--err); }
+.v-not-fixed, .v-agent-error, .v-invalid-case { background: var(--warn-bg); color: var(--warn); }
+.bar { display: inline-block; width: 90px; height: 8px; background: var(--bg); border-radius: 4px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--ok); }
+.note { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--warn-bg); border-radius: 4px; }
+.delta-good { color: var(--ok); } .delta-bad { color: var(--err); }

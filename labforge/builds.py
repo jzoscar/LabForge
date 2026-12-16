@@ -58,13 +58,47 @@ def ingest(session: Session, report: dict, *, runner: str = "", pipeline: str | 
     row.total_seconds = round(sum(s["seconds"] for s in stages), 3)
     row.queued_seconds = queued_seconds if queued_seconds is not None else row.queued_seconds
     row.stages_json, row.cache_json = json.dumps(stages), json.dumps(_cache(meta))
-    row.meta_json = json.dumps({k: meta.get(k) for k in ("preset", "build_type", "docker_image", "result", "pool")
-                                if meta.get(k) is not None})
+    kept = {k: meta.get(k) for k in ("preset", "build_type", "docker_image", "result", "pool", "deps")
+            if meta.get(k) is not None}
+    failure = _failure(report)
+    if failure:
+        kept["failure"] = failure
+    row.meta_json = json.dumps(kept)
     row.started_at = _parse_time(report.get("started_at"))
     session.add(row)
     session.commit()
     session.refresh(row)
     return row, created
+
+
+def _failure(report: dict) -> dict | None:
+    """Why a failed run failed: `buildpulse explain` output (explain.json next to report.json,
+    sent as report["explain"]) and, when the auto-fix agent acted, its level and PR."""
+    exp = report.get("explain") or {}
+    fix = report.get("autofix") or {}
+    failed = next((s["name"] for s in report.get("stages", []) if s.get("returncode")), None)
+    if not exp and not fix and not failed:
+        return None
+    out = {"stage": failed,
+           "rootCause": str(exp.get("root_cause") or "")[:1000],
+           "suggestedFix": str(exp.get("suggested_fix") or "")[:1000],
+           "confidence": exp.get("confidence"),
+           "source": exp.get("source"),
+           "fatal": str(exp.get("fatal") or "")[:500],
+           "excerpt": str(exp.get("excerpt") or "")[-4000:]}
+    if fix:
+        out["autofix"] = {k: str(fix.get(k) or "")[:300] for k in ("action", "category", "level", "pr")}
+    return {k: v for k, v in out.items() if v not in (None, "")}
+
+
+def timeline(stages: list[dict]) -> list[dict]:
+    """Stages as a waterfall: start offset and width as fractions of the run."""
+    total = sum(s["seconds"] for s in stages) or 1.0
+    out, at = [], 0.0
+    for s in stages:
+        out.append(s | {"start": at / total, "width": s["seconds"] / total})
+        at += s["seconds"]
+    return out
 
 
 def _pct(values: list[float], q: float) -> float:

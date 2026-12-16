@@ -198,6 +198,40 @@ class BuildRun(SQLModel, table=True):
     def cache(self) -> dict:
         return json.loads(self.cache_json or "{}")
 
+    @property
+    def meta(self) -> dict:
+        return json.loads(self.meta_json or "{}")
+
+
+class EvalRun(SQLModel, table=True):
+    """A scored run of the BuildPulse auto-fix benchmark (`buildpulse eval run` results.json)."""
+
+    __table_args__ = (UniqueConstraint("label"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    label: str = Field(index=True)  # e.g. 20261216-031548-claude-noexp
+    agent: str = ""
+    model: str = ""
+    context: str = "bundle"
+    experience: bool = True
+    started: str = ""
+    summary_json: str = "{}"
+    categories_json: str = "{}"
+    cases_json: str = "[]"
+    ingested_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def summary(self) -> dict:
+        return json.loads(self.summary_json or "{}")
+
+    @property
+    def categories(self) -> dict:
+        return json.loads(self.categories_json or "{}")
+
+    @property
+    def cases(self) -> list[dict]:
+        return json.loads(self.cases_json or "[]")
+
 
 class ApiToken(SQLModel, table=True):
     """A named API token. Only a hash is stored; the token is shown once when created."""

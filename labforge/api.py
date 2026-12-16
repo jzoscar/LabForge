@@ -493,6 +493,33 @@ def build_stats(days: int = 30, session: Session = Depends(get_session)) -> dict
     return {"pipelines": pipelines, "suggestions": suggestions(pipelines)}
 
 
+# --- auto-fix benchmark ----------------------------------------------------------------
+
+
+@router.post("/autofix/evals", dependencies=[Depends(requires("operator"))], status_code=201)
+def ingest_eval(results: dict = Body(...), label: str | None = None,
+                session: Session = Depends(get_session)) -> dict:
+    """Ingest a scored `buildpulse eval run` results.json (the file's JSON as the body)."""
+    from labforge import autofix
+
+    try:
+        row, created = autofix.ingest(session, results, label)
+    except autofix.NotAResultsFile as err:
+        raise HTTPException(422, str(err)) from err
+    return {"id": row.id, "label": row.label, "agent": row.agent, "created": created,
+            "calibration": autofix.is_calibration(row)}
+
+
+@router.get("/autofix/evals")
+def list_evals(session: Session = Depends(get_session)) -> list[dict]:
+    from labforge import autofix
+
+    return [{"id": r.id, "label": r.label, "agent": r.agent, "model": r.model, "context": r.context,
+             "experience": r.experience, "started": r.started, "summary": r.summary,
+             "levels": {c: v.get("level") for c, v in r.categories.items()},
+             "calibration": autofix.is_calibration(r)} for r in autofix.runs(session)]
+
+
 # --- tokens and audit -----------------------------------------------------------------
 
 

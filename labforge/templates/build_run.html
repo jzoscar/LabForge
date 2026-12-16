@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Build {{ run.run_id }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1 class="mono">{{ run.run_id }}</h1>
+  {% if run.ok %}<span class="badge s-up">ok</span>{% else %}<span class="badge s-down">failed · exit {{ run.exit_code }}</span>{% endif %}
+  <span class="muted">{{ run.pipeline }} · {{ run.runner or 'unknown runner' }} · {{ run.started_at|ago if run.started_at else run.ingested_at|ago }}</span>
+  <div class="actions"><a class="btn" href="/builds">All builds</a></div>
+</div>
+
+<section class="stats">
+  <div class="stat"><div class="n">{{ '%.1f' % run.total_seconds }}s</div><div class="l">Total</div></div>
+  <div class="stat {{ 's-degraded' if baseline and run.total_seconds > 1.5 * baseline }}"><div class="n">{{ ('%.1fs' % baseline) if baseline else '—' }}</div><div class="l">Median of earlier green runs</div></div>
+  <div class="stat"><div class="n">{% if cache.calls %}{{ '%.0f' % (100 * (cache.hits or 0) / cache.calls) }}%{% else %}—{% endif %}</div><div class="l">Compiler cache hits{% if cache.calls %} ({{ cache.hits }}/{{ cache.calls }}){% endif %}</div></div>
+  <div class="stat"><div class="n">{{ cache.conan or '—' }}</div><div class="l">Dependency cache</div></div>
+</section>
+
+{% if failure %}
+<section class="card failure">
+  <h2>Why it failed{% if failure.get('stage') %} <span class="badge s-down">stage {{ failure.get('stage') }}</span>{% endif %}</h2>
+  {% if failure.get('rootCause') %}
+  <p><strong>Root cause:</strong> {{ failure.get('rootCause') }}</p>
+  {% if failure.get('suggestedFix') %}<p><strong>Suggested fix:</strong> {{ failure.get('suggestedFix') }}</p>{% endif %}
+  <p class="sub">From <code>buildpulse explain</code> ({{ failure.get('source') or 'unknown source' }}{% if failure.get('confidence') is not none %}, confidence {{ '%.0f' % (failure.get('confidence') * 100) }}%{% endif %}).</p>
+  {% else %}
+  <p class="muted">No explanation was sent with this run. Run <code>buildpulse explain</code> in the job's after-script so LabForge shows the root cause here.</p>
+  {% endif %}
+  {% if failure.get('autofix') %}
+  {% set a = failure.get('autofix') %}
+  <p><strong>Auto-fix:</strong> {{ a.get('action') or '—' }} · category <span class="mono">{{ a.get('category') or '—' }}</span> · level <span class="badge lvl-{{ a.get('level') or 'L0' }}">{{ a.get('level') or 'L0' }}</span>
+  {% if a.get('pr') %} · <a href="{{ a.get('pr') }}" rel="noopener">fix PR</a>{% endif %}</p>
+  {% endif %}
+  {% if failure.get('excerpt') %}<pre class="excerpt">{{ failure.get('excerpt') }}</pre>{% endif %}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Stages</h2>
+  <div class="waterfall">
+    {% for s in timeline %}
+    <div class="wf-row">
+      <span class="wf-name mono">{{ s.name }}</span>
+      <span class="wf-track"><i class="{{ 'wf-fail' if s.returncode else 'st-' ~ ((loop.index - 1) % 6 + 1) }}" style="margin-left: {{ '%.2f' % (s.start * 100) }}%; width: {{ '%.2f' % ([s.width * 100, 0.4]|max) }}%"></i></span>
+      <span class="wf-sec">{{ '%.1f' % s.seconds }}s{% if s.returncode %} <span class="err">rc {{ s.returncode }}</span>{% endif %}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid2">
+<section class="card">
+  <h2>Environment</h2>
+  <table>
+    <tbody>
+    <tr><th>Kind</th><td>{{ run.kind or '—' }}</td></tr>
+    <tr><th>Project</th><td class="mono">{{ run.project or '—' }}</td></tr>
+    {% for k in ('preset', 'build_type', 'docker_image', 'deps', 'pool', 'result') %}{% if meta[k] is defined %}
+    <tr><th>{{ k }}</th><td class="mono">{{ meta[k] }}</td></tr>
+    {% endif %}{% endfor %}
+    <tr><th>Compiler cache</th><td>{{ cache.compilerCache or '—' }}</td></tr>
+    <tr><th>Queued</th><td>{{ ('%.0fs' % run.queued_seconds) if run.queued_seconds is not none else '—' }}</td></tr>
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>This pipeline, last {{ history|length }} runs</h2>
+  <p>{{ spark }}</p>
+  <table>
+    <tbody>
+    {% for r in history %}
+    <tr class="{{ 'on' if r.id == run.id }}">
+      <td class="mono sub"><a href="/builds/{{ r.id }}">{{ r.run_id }}</a></td>
+      <td>{% if r.ok %}<span class="badge s-up">ok</span>{% else %}<span class="badge s-down">exit {{ r.exit_code }}</span>{% endif %}</td>
+      <td>{{ '%.1f' % r.total_seconds }}s</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+</div>
+{% endblock %}
